@@ -117,5 +117,184 @@ export function overviewRoutes() {
     });
   }));
 
+  // ---------- Sales management dashboard (approved mockups, Dec 2026) ----------
+  // Everything is computed from leads, stages and LEAD_STAGE_HISTORY; ad spend from AD_SPEND.
+  r.get('/entities/:entityCode/sales', requireEntity, ah(async (req, res) => {
+    const id = req.entity.id;
+    if (!canAccess(req.ctx, id, 'overview', 'view')) throw forbidden();
+    const months = salesMonths(req.query.months);
+    const trendMonths = Math.max(6, months);
+    const b = { id, m: months };
+    const D = `(SELECT ADD_MONTHS(TRUNC(SYSDATE), -:m) f, ADD_MONTHS(TRUNC(SYSDATE), -2 * :m) pf FROM dual) d`;
+    const OPEN = 's.is_won = 0 AND s.is_lost = 0';
+
+    const [leadK, outK, openNow, openPrev, sources, stages, reached, forecast, next3, trendL, trendW, svc, grades, spend, spendCh, selectFields] = await Promise.all([
+      query(`SELECT SUM(CASE WHEN l.created_at >= d.f THEN 1 ELSE 0 END) cur,
+                    SUM(CASE WHEN l.created_at >= d.pf AND l.created_at < d.f THEN 1 ELSE 0 END) prev
+               FROM leads l, ${D} WHERE l.entity_id = :id AND l.deleted_at IS NULL`, b),
+      query(`SELECT SUM(CASE WHEN s.is_won = 1 AND h.changed_at >= d.f THEN 1 ELSE 0 END) won_cur,
+                    SUM(CASE WHEN s.is_won = 1 AND h.changed_at < d.f THEN 1 ELSE 0 END) won_prev,
+                    SUM(CASE WHEN s.is_won = 1 AND h.changed_at >= d.f THEN l.value_amount ELSE 0 END) won_value,
+                    SUM(CASE WHEN s.is_lost = 1 AND h.changed_at >= d.f THEN 1 ELSE 0 END) lost_cur,
+                    SUM(CASE WHEN s.is_lost = 1 AND h.changed_at < d.f THEN 1 ELSE 0 END) lost_prev
+               FROM lead_stage_history h JOIN entity_stages s ON s.id = h.to_stage_id
+               JOIN leads l ON l.id = h.lead_id AND l.deleted_at IS NULL, ${D}
+              WHERE h.entity_id = :id AND h.changed_at >= d.pf`, b),
+      query(`SELECT COUNT(*) cnt, NVL(SUM(l.value_amount),0) val FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND s.active = 1 AND ${OPEN}`, { id }),
+      query(`SELECT COUNT(*) cnt FROM (
+               SELECT h.lead_id, h.to_stage_id, ROW_NUMBER() OVER (PARTITION BY h.lead_id ORDER BY h.changed_at DESC, h.id DESC) rn
+                 FROM lead_stage_history h, ${D} WHERE h.entity_id = :id AND h.changed_at < d.f) x
+               JOIN entity_stages s ON s.id = x.to_stage_id JOIN leads l ON l.id = x.lead_id AND l.deleted_at IS NULL
+              WHERE x.rn = 1 AND ${OPEN}`, b),
+      query(`SELECT NVL(l.lead_source,'Other') src, COUNT(*) cnt FROM leads l, ${D}
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND l.created_at >= d.f GROUP BY NVL(l.lead_source,'Other') ORDER BY 2 DESC`, b),
+      query(`SELECT s.id, s.name, s.sort_order, s.color, s.stage_value, s.probability, s.is_won, s.is_lost,
+                    COUNT(l.id) cnt, NVL(SUM(l.value_amount),0) val
+               FROM entity_stages s LEFT JOIN leads l ON l.stage_id = s.id AND l.deleted_at IS NULL
+              WHERE s.entity_id = :id AND s.active = 1
+              GROUP BY s.id, s.name, s.sort_order, s.color, s.stage_value, s.probability, s.is_won, s.is_lost
+              ORDER BY s.sort_order`, { id }),
+      // Furthest stage each lead created in the period has reached (lost stage ignored) -> funnel
+      query(`SELECT reached, COUNT(*) cnt FROM (
+               SELECT h.lead_id, MAX(s.sort_order) reached FROM lead_stage_history h
+                 JOIN entity_stages s ON s.id = h.to_stage_id JOIN leads l ON l.id = h.lead_id, ${D}
+                WHERE h.entity_id = :id AND l.deleted_at IS NULL AND l.created_at >= d.f AND s.is_lost = 0
+                GROUP BY h.lead_id) GROUP BY reached`, b),
+      query(`SELECT
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),3) THEN 1 ELSE 0 END) c3,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),3) THEN l.value_amount ELSE 0 END) v3,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),6) THEN 1 ELSE 0 END) c6,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),6) THEN l.value_amount ELSE 0 END) v6,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),9) THEN 1 ELSE 0 END) c9,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),9) THEN l.value_amount ELSE 0 END) v9,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),12) THEN 1 ELSE 0 END) c12,
+               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),12) THEN l.value_amount ELSE 0 END) v12,
+               SUM(CASE WHEN l.expected_close_date IS NULL THEN 1 ELSE 0 END) no_date
+               FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN}`, { id }),
+      query(`SELECT TO_CHAR(TRUNC(l.expected_close_date,'MM'),'YYYY-MM') mon, COUNT(*) cnt, NVL(SUM(l.value_amount),0) val
+               FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN}
+                AND l.expected_close_date >= TRUNC(SYSDATE,'MM') AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE,'MM'),3)
+              GROUP BY TO_CHAR(TRUNC(l.expected_close_date,'MM'),'YYYY-MM')`, { id }),
+      query(`SELECT TO_CHAR(TRUNC(CAST(l.created_at AS DATE),'MM'),'YYYY-MM') mon, COUNT(*) cnt FROM leads l
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND l.created_at >= ADD_MONTHS(TRUNC(SYSDATE,'MM'), 1 - :tm)
+              GROUP BY TO_CHAR(TRUNC(CAST(l.created_at AS DATE),'MM'),'YYYY-MM')`, { id, tm: trendMonths }),
+      query(`SELECT TO_CHAR(TRUNC(CAST(h.changed_at AS DATE),'MM'),'YYYY-MM') mon, COUNT(*) cnt, NVL(SUM(l.value_amount),0) val
+               FROM lead_stage_history h JOIN entity_stages s ON s.id = h.to_stage_id AND s.is_won = 1
+               JOIN leads l ON l.id = h.lead_id AND l.deleted_at IS NULL
+              WHERE h.entity_id = :id AND h.changed_at >= ADD_MONTHS(TRUNC(SYSDATE,'MM'), 1 - :tm)
+              GROUP BY TO_CHAR(TRUNC(CAST(h.changed_at AS DATE),'MM'),'YYYY-MM')`, { id, tm: trendMonths }),
+      query(`SELECT NVL(l.service_type,'Not set') v, COUNT(*) cnt, NVL(SUM(l.value_amount),0) val
+               FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN} GROUP BY NVL(l.service_type,'Not set') ORDER BY 2 DESC`, { id }),
+      query(`SELECT NVL(l.grade,'-') v, COUNT(*) cnt FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+              WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN} GROUP BY NVL(l.grade,'-')`, { id }),
+      query(`SELECT SUM(CASE WHEN a.spend_month >= TRUNC(d.f,'MM') THEN a.amount ELSE 0 END) cur,
+                    SUM(CASE WHEN a.spend_month < TRUNC(d.f,'MM') THEN a.amount ELSE 0 END) prev,
+                    COUNT(*) n
+               FROM ad_spend a, ${D} WHERE a.entity_id = :id AND a.spend_month >= TRUNC(d.pf,'MM')`, b),
+      query(`SELECT a.channel, SUM(a.amount) amt FROM ad_spend a, ${D}
+              WHERE a.entity_id = :id AND a.spend_month >= TRUNC(d.f,'MM') GROUP BY a.channel ORDER BY 2 DESC`, b),
+      query(`SELECT DISTINCT fd.field_key, fd.label, fd.field_type FROM field_definitions fd
+               JOIN entity_modules em ON em.id = fd.entity_module_id
+              WHERE em.entity_id = :id AND em.module_code = 'leads' AND fd.field_type IN ('select','date')`, { id }),
+    ]);
+
+    // Distributions of entity-specific pick lists (menu type, client type ...) and upcoming dated items.
+    const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/; // keys come from FIELD_DEFINITIONS; checked before use in a JSON path
+    const attrDist = [];
+    let upcoming = null;
+    for (const f of selectFields.rows.filter((x) => KEY_RE.test(x.field_key))) {
+      if (f.field_type === 'select') {
+        const r2 = await query(`SELECT NVL(JSON_VALUE(l.attrs, '$.${f.field_key}'),'Not set') v, COUNT(*) cnt
+                                  FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+                                 WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN}
+                                 GROUP BY NVL(JSON_VALUE(l.attrs, '$.${f.field_key}'),'Not set') ORDER BY 2 DESC`, { id });
+        attrDist.push({ key: f.field_key, label: f.label, items: r2.rows.map((x) => ({ label: x.v, count: n(x.cnt) })) });
+      } else if (!upcoming && ['event_date', 'start_date'].includes(f.field_key)) {
+        const r3 = await query(`SELECT COUNT(*) cnt FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+                                 WHERE l.entity_id = :id AND l.deleted_at IS NULL AND s.is_lost = 0
+                                   AND JSON_VALUE(l.attrs, '$.${f.field_key}') BETWEEN TO_CHAR(SYSDATE,'YYYY-MM-DD') AND TO_CHAR(SYSDATE + 30,'YYYY-MM-DD')`, { id });
+        upcoming = { label: f.label, count: n(r3.rows[0]?.cnt) };
+      }
+    }
+
+    const lk = leadK.rows[0] || {}, ok = outK.rows[0] || {};
+    const stageRows = stages.rows.map((s) => ({
+      id: s.id, name: s.name, order: n(s.sort_order), color: s.color, stageValue: s.stage_value == null ? null : n(s.stage_value),
+      probability: n(s.probability), isWon: s.is_won === 1, isLost: s.is_lost === 1, count: n(s.cnt), value: n(s.val),
+    }));
+    const leadsCur = n(lk.cur), leadsPrev = n(lk.prev);
+    const wonCur = n(ok.won_cur), wonPrev = n(ok.won_prev);
+
+    // Funnel: first step = all leads of the period; then leads that reached each stage or beyond.
+    const reachedRows = reached.rows.map((x) => ({ reached: n(x.reached), count: n(x.cnt) }));
+    const funnel = stageRows.filter((s) => !s.isLost).map((s, i) => ({
+      name: s.name,
+      count: i === 0 ? leadsCur : reachedRows.filter((x) => x.reached >= s.order).reduce((a, x) => a + x.count, 0),
+    }));
+
+    const fc = forecast.rows[0] || {};
+    const sp = spend.rows[0] || {};
+    const monthKeys = lastMonths(trendMonths);
+    const byMon = (rows) => Object.fromEntries(rows.map((x) => [x.mon, x]));
+    const tl = byMon(trendL.rows), tw = byMon(trendW.rows), nx = byMon(next3.rows);
+    const openStages = stageRows.filter((s) => !s.isWon && !s.isLost);
+    const countWhere = (re) => openStages.filter((s) => re.test(s.name)).reduce((a, s) => a + s.count, 0);
+
+    res.json({
+      entity: req.entity,
+      months,
+      kpis: {
+        leads: { cur: leadsCur, prev: leadsPrev },
+        pipeline: { cur: n(openNow.rows[0]?.cnt), prev: n(openPrev.rows[0]?.cnt), value: n(openNow.rows[0]?.val) },
+        signed: { cur: wonCur, prev: wonPrev, value: n(ok.won_value) },
+        closed: { cur: n(ok.lost_cur), prev: n(ok.lost_prev) },
+        conversion: { cur: pct(wonCur, leadsCur), prev: pct(wonPrev, leadsPrev) },
+        adSpend: n(sp.n) ? { cur: n(sp.cur), prev: n(sp.prev) } : null,
+      },
+      sources: sources.rows.map((x) => ({ label: x.src, count: n(x.cnt) })),
+      stages: stageRows,
+      funnel,
+      proposals: countWhere(/proposal|quotation|offer/i),
+      signingPending: countWhere(/signing|agreement|contract|payment/i),
+      forecast: [3, 6, 9, 12].map((m) => ({ months: m, count: n(fc[`c${m}`]), value: n(fc[`v${m}`]) })),
+      forecastNoDate: n(fc.no_date),
+      next3: lastMonths(3, 0).map((mon) => ({ month: mon, count: n(nx[mon]?.cnt), value: n(nx[mon]?.val) })),
+      trend: monthKeys.map((mon) => ({ month: mon, leads: n(tl[mon]?.cnt), signed: n(tw[mon]?.cnt), signedValue: n(tw[mon]?.val) })),
+      serviceTypes: svc.rows.map((x) => ({ label: x.v, count: n(x.cnt), value: n(x.val) })),
+      grades: grades.rows.map((x) => ({ label: x.v, count: n(x.cnt) })),
+      adSpendByChannel: spendCh.rows.map((x) => ({ label: x.channel, amount: n(x.amt) })),
+      attrDist,
+      upcoming,
+      reviews: null, // Google Business Profile / Places API — not connected yet
+    });
+  }));
+
   return r;
+}
+
+/** 3 | 6 | 9 | 12 months; anything else falls back to 3. */
+export function salesMonths(v) {
+  const m = Number(v);
+  return [3, 6, 9, 12].includes(m) ? m : 3;
+}
+
+export function pct(part, whole) {
+  return whole ? Math.round((part / whole) * 1000) / 10 : 0;
+}
+
+/** 'YYYY-MM' keys. count months ending at (now + offset months), oldest first. */
+export function lastMonths(count, offsetStart = null, now = new Date()) {
+  const out = [];
+  const base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  for (let i = 0; i < count; i++) {
+    const d = new Date(base);
+    if (offsetStart === null) d.setUTCMonth(base.getUTCMonth() - (count - 1 - i)); // past months up to now
+    else d.setUTCMonth(base.getUTCMonth() + offsetStart + i); // future months from now
+    out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  return out;
 }

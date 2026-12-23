@@ -106,11 +106,31 @@ export async function listNavigation(entityIds) {
 export async function getStages(entityId) {
   return cached(`stages:${entityId}`, async () => {
     const { rows } = await query(
-      `SELECT id, pipeline_code, name, sort_order, color, is_won, is_lost, probability, stale_days, description
+      `SELECT id, pipeline_code, name, sort_order, color, is_won, is_lost, probability, stale_days, description, stage_value
          FROM entity_stages WHERE entity_id = :entityId AND active = 1 ORDER BY pipeline_code, sort_order`,
       { entityId },
     );
     return rows.map((r) => ({ ...r, is_won: r.is_won === 1, is_lost: r.is_lost === 1 }));
+  });
+}
+
+/** Per-entity pick lists: { lead_source: [...], service_type: [...] }. */
+export async function getOptions(entityId) {
+  return cached(`options:${entityId}`, async () => {
+    const { rows } = await query(
+      'SELECT list_code, value FROM entity_options WHERE entity_id = :entityId AND active = 1 ORDER BY list_code, sort_order, value',
+      { entityId },
+    );
+    const out = {};
+    for (const r of rows) (out[r.list_code] ??= []).push(r.value);
+    return out;
+  });
+}
+
+export async function getLostReasons() {
+  return cached('lost_reasons', async () => {
+    const { rows } = await query('SELECT id, name FROM lost_reasons WHERE active = 1 ORDER BY sort_order, name');
+    return rows;
   });
 }
 

@@ -119,8 +119,12 @@ function FeedbackCard({ f, onOpen, canEdit, meta }) {
   );
 }
 
+const GRADE_TONE = { A: 'green', B: 'blue', C: 'gray' };
+
 function Cell({ col, row, meta }) {
-  const v = row[col.key];
+  const v = col.attr ? row.attrs?.[col.attr] : row[col.key];
+  if (col.type === 'grade') return v ? <Badge tone={GRADE_TONE[v]}>{v}</Badge> : <span className="text-pv-text4">—</span>;
+  if (col.type === 'boolean') return v ? <Badge tone="green">Yes</Badge> : <span className="text-pv-text4">—</span>;
   if (col.type === 'stage') {
     const s = meta.stages.find((x) => x.id === v);
     return s ? <Badge className={cx(color(s.color).soft, 'border-transparent')}>{s.name}</Badge> : <span className="text-pv-text4">—</span>;
@@ -137,23 +141,35 @@ function Cell({ col, row, meta }) {
   return <span className={cx(col.truncate && 'block max-w-xs truncate')}>{v ?? '—'}</span>;
 }
 
-export function RecordForm({ def, meta, fixed, initial, onSubmit, errors }) {
+/** Options for a select field: the entity's own pick list when there is one, plus the saved value. */
+function optionsFor(fl, meta, current) {
+  const list = (fl.optionsFrom && meta.options?.[fl.optionsFrom]?.length ? meta.options[fl.optionsFrom] : fl.options) || [];
+  const has = list.some((o) => String(typeof o === 'object' ? o.value : o) === String(current));
+  return current && !has ? [...list, current] : list;
+}
+
+export function RecordForm({ def, meta, fixed, initial, onSubmit, errors, extraFields = [], entityCode }) {
+  const base = def.form.filter((fl) => !(fl.key in fixed) && !(fl.hideFor || []).includes(entityCode));
   const [form, setForm] = useState(() => {
     const f = {};
     for (const fl of def.form) {
       const v = initial?.[fl.key];
       f[fl.key] = fl.type === 'datetime' ? toLocalInput(v) : fl.type === 'bool' ? Boolean(v) : v ?? '';
     }
+    for (const x of extraFields) {
+      const v = initial?.attrs?.[x.key];
+      f[`attr:${x.key}`] = x.type === 'boolean' ? Boolean(v) : v ?? '';
+    }
     return f;
   });
   const set = (k, v) => setForm((s) => ({ ...s, [k]: v }));
-  const fields = def.form.filter((fl) => !(fl.key in fixed));
   const errOf = (k) => errors?.find((e) => e.field === k)?.message;
+  const curStage = meta.stages.find((s) => s.id === Number(initial?.stage_id));
 
   const submit = (e) => {
     e.preventDefault();
     const out = {};
-    for (const fl of fields) {
+    for (const fl of base) {
       const v = form[fl.key];
       if (fl.type === 'bool') { out[fl.key] = Boolean(v); continue; }
       if (v === '' || v === undefined) { if (initial) out[fl.key] = null; continue; }
@@ -161,19 +177,42 @@ export function RecordForm({ def, meta, fixed, initial, onSubmit, errors }) {
       else if (fl.type === 'datetime') out[fl.key] = new Date(v).toISOString();
       else out[fl.key] = v;
     }
+    if (def.attrs && extraFields.length) {
+      const attrs = { ...(initial?.attrs || {}) };
+      for (const x of extraFields) {
+        const v = form[`attr:${x.key}`];
+        if (x.type === 'boolean') attrs[x.key] = Boolean(v);
+        else if (v === '' || v === undefined) delete attrs[x.key];
+        else attrs[x.key] = x.type === 'number' ? Number(v) : v;
+      }
+      out.attrs = attrs;
+    }
     onSubmit(out);
   };
+
+  const fields = [
+    ...base.map((fl) => ({ ...fl, label: fl.labelByEntity?.[entityCode] || fl.label, stateKey: fl.key })),
+    ...extraFields.map((x) => ({
+      key: `attr_${x.key}`, stateKey: `attr:${x.key}`, label: x.label, required: x.required,
+      type: x.type === 'boolean' ? 'bool' : x.type === 'multiselect' ? 'select' : x.type, options: x.options || [],
+    })),
+  ];
 
   return (
     <form id="record-form" onSubmit={submit} className="grid grid-cols-1 gap-x-[18px] gap-y-4 sm:grid-cols-2">
       {fields.map((fl) => {
-        const common = { id: `f-${fl.key}`, value: form[fl.key], onChange: (e) => set(fl.key, e.target.value), required: fl.required };
+        const val = form[fl.stateKey];
+        const common = { id: `f-${fl.key}`, value: val, onChange: (e) => set(fl.stateKey, e.target.value), required: fl.required };
         let input;
-        if (fl.type === 'select') input = <Select {...common} placeholder="—" options={fl.options} />;
-        else if (fl.type === 'stage') input = <Select {...common} placeholder="—" options={meta.stages.map((s) => ({ value: s.id, label: s.name }))} />;
+        if (fl.type === 'select') input = <Select {...common} placeholder="—" options={optionsFor(fl, meta, val)} />;
+        else if (fl.type === 'stage') {
+          // Won / lost are reached with "Contract signed" / "Close" on the pipeline, never from this form.
+          const stages = fl.openOnly ? meta.stages.filter((s) => (!s.is_won && !s.is_lost) || s.id === curStage?.id) : meta.stages;
+          input = <Select {...common} placeholder="First stage" options={stages.map((s) => ({ value: s.id, label: s.name }))} />;
+        }
         else if (fl.type === 'user') input = <Select {...common} placeholder="Unassigned" options={meta.users.map((u) => ({ value: u.id, label: u.name }))} />;
         else if (fl.type === 'textarea') input = <Textarea {...common} />;
-        else if (fl.type === 'bool') input = <div><Toggle checked={Boolean(form[fl.key])} onChange={(v) => set(fl.key, v)} label={fl.label} /></div>;
+        else if (fl.type === 'bool') input = <div><Toggle checked={Boolean(val)} onChange={(v) => set(fl.stateKey, v)} label={fl.label} /></div>;
         else input = <Input {...common} type={fl.type === 'number' ? 'number' : fl.type === 'date' ? 'date' : fl.type === 'datetime' ? 'datetime-local' : 'text'} step={fl.type === 'number' ? 'any' : undefined} />;
         return (
           <div key={fl.key} className={cx(fl.wide && 'sm:col-span-2')}>
@@ -235,7 +274,11 @@ export default function RecordsView({ entity, mod, def, meta }) {
   const [statKey, setStatKey] = useState(0);
   const stats = useStats(base, statKey);
   const kpis = moduleKpis(mod.module, stats);
-  const columns = def.columns;
+  const extraFields = useMemo(() => (def.attrs ? meta.fields?.[mod.slug] || [] : []), [def.attrs, meta.fields, mod.slug]);
+  const columns = useMemo(() => [
+    ...def.columns,
+    ...extraFields.filter((x) => x.showInList).map((x) => ({ key: `attr_${x.key}`, attr: x.key, label: x.label, type: x.type, hideSm: true, noSort: true })),
+  ], [def.columns, extraFields]);
   const pages = Math.max(1, Math.ceil(rec.total / rec.pageSize));
   const fixed = mod.fixed || {};
   const leadsMod = entity.modules.find((m) => m.module === 'leads');
@@ -382,9 +425,11 @@ export default function RecordsView({ entity, mod, def, meta }) {
                 <tr>
                   {columns.map((c) => (
                     <th key={c.key} scope="col" className={cx('border-b-2 border-pv-border bg-pv-bg px-[15px] py-3 text-[10.5px] font-bold tracking-[.1em] text-pv-text4 uppercase', c.hideSm && 'hidden lg:table-cell')}>
-                      <button type="button" className="uppercase hover:text-pv-text" onClick={() => setSort(c.key)}>
-                        {c.label}{rec.params.sort === c.key ? ' ↑' : rec.params.sort === `-${c.key}` ? ' ↓' : ''}
-                      </button>
+                      {c.noSort ? c.label : (
+                        <button type="button" className="uppercase hover:text-pv-text" onClick={() => setSort(c.key)}>
+                          {c.label}{rec.params.sort === c.key ? ' ↑' : rec.params.sort === `-${c.key}` ? ' ↓' : ''}
+                        </button>
+                      )}
                     </th>
                   ))}
                   {mod.can.edit && <th className="border-b-2 border-pv-border bg-pv-bg px-[15px]" aria-label="Actions" />}
@@ -431,7 +476,7 @@ export default function RecordsView({ entity, mod, def, meta }) {
           <Button type="submit" form="record-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
         </>}
       >
-        {editing !== null && <RecordForm key={editing.id || 'new'} def={def} meta={meta} fixed={fixed} initial={editing.id ? editing : null} onSubmit={save} errors={errors} />}
+        {editing !== null && <RecordForm key={editing.id || 'new'} def={def} meta={meta} fixed={fixed} initial={editing.id ? editing : null} onSubmit={save} errors={errors} extraFields={extraFields} entityCode={entity.code} />}
       </Modal>
     </div>
   );

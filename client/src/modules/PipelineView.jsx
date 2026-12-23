@@ -5,8 +5,10 @@ import { useUI } from '../store/ui';
 import { useRecords } from './RecordsView';
 import { Bar, Empty, SegTabs, Spinner, TONE, cx } from '../components/ui';
 import { sar } from '../pages/GroupOverview';
+import LeadOutcome from './LeadOutcome';
 
-const PIPE_LABEL = { lease: 'Lease Pipeline', retail: 'Retail Pipeline', default: 'Pipeline' };
+const PIPE_LABEL = { sales: 'Sales Pipeline', lease: 'Lease Pipeline', retail: 'Retail Pipeline', default: 'Pipeline' };
+const GRADE = { A: 'bg-[#f0fdf4] text-pv-green border-[#bbf7d0]', B: 'bg-pv-sky text-pv-accent border-[#a8d0f0]', C: 'bg-pv-bg text-pv-text3 border-pv-border' };
 const stageTone = (i, n) => (i < n * 0.34 ? 'blue' : i < n * 0.67 ? 'orange' : 'green');
 const scoreTone = (s) => (s >= 80 ? 'green' : s >= 60 ? 'gold' : 'red');
 const QUALITY = { Marketing: 'bg-[#f4f0ff] text-[#5f40b2] border-[#d0c8f8]', Leasing: 'bg-pv-sky text-pv-accent border-[#a8d0f0]', Shared: 'bg-[#fffbeb] text-pv-gold border-[#fde68a]' };
@@ -28,6 +30,7 @@ export default function PipelineView({ entity, mod, meta }) {
   const [moving, setMoving] = useState(null);
   const [dragId, setDragId] = useState(null);
   const [over, setOver] = useState(null);
+  const [closing, setClosing] = useState(null); // { lead, kind: 'won' | 'lost' }
 
   const switchPipe = (p) => {
     setPipe(p);
@@ -43,6 +46,8 @@ export default function PipelineView({ entity, mod, meta }) {
 
   const move = async (lead, stageId) => {
     if (!stageId || Number(stageId) === lead.stage_id) return;
+    const target = all.find((x) => x.id === Number(stageId));
+    if (target?.is_won || target?.is_lost) { setClosing({ lead, kind: target.is_won ? 'won' : 'lost' }); return; }
     setMoving(lead.id);
     try {
       await api.patch(`/e/${entity.code}/m/${mod.slug}/records/${lead.id}`, { stage_id: Number(stageId), row_version: lead.row_version });
@@ -108,13 +113,14 @@ export default function PipelineView({ entity, mod, meta }) {
                 <div className="mb-2.5 rounded-[10px] border-[1.5px] border-pv-border bg-white px-3.5 py-2.5 shadow-pv-sm">
                   <div className="flex items-center justify-between gap-2">
                     <p className={cx('truncate text-[13px] font-bold', TONE[t].text)}>{s.name}</p>
-                    {s.probability != null && <span className="text-[10.5px] font-semibold text-pv-text4">{s.probability}%</span>}
+                    {s.stage_value != null ? <span className="text-[10.5px] font-semibold text-pv-gold">{sar(s.stage_value)}</span>
+                      : s.probability != null && <span className="text-[10.5px] font-semibold text-pv-text4">{s.probability}%</span>}
                   </div>
                   <p className="mt-0.5 text-[11px] font-medium text-pv-text4">{items.length} · {sar(items.reduce((a, l) => a + (l.value_amount || 0), 0))}</p>
                 </div>
                 {items.map((l) => {
-                  const party = l.attrs?.capsule?.party;
-                  const close = l.attrs?.capsule?.expectedCloseOn;
+                  const party = l.company || l.attrs?.capsule?.party;
+                  const close = l.expected_close_date || l.attrs?.capsule?.expectedCloseOn;
                   const owner = userName[l.assignee_id] || l.attrs?.capsule?.owner;
                   const stale = s.stale_days && l.last_activity_at && (Date.now() - new Date(l.last_activity_at)) / 864e5 > s.stale_days;
                   return (
@@ -126,12 +132,18 @@ export default function PipelineView({ entity, mod, meta }) {
                         mod.can.edit && 'cursor-grab active:cursor-grabbing', (moving === l.id || dragId === l.id) && 'opacity-50')}>
                       {party && <p className="truncate text-[11px] text-pv-text3">{party}</p>}
                       <p className="truncate text-[13px] font-semibold text-pv-text">{l.name}</p>
-                      {l.quality_owner && <span className={cx('mt-1 inline-block rounded-[5px] border-[1.5px] px-2 py-px text-[11px] font-bold', QUALITY[l.quality_owner])}>{l.quality_owner}</span>}
-                      <p className="mt-1 text-xs font-bold text-pv-accent">{sar(l.value_amount)}{l.attrs?.capsule?.durationBasis && l.attrs.capsule.durationBasis !== 'FIXED' ? <span className="font-medium text-pv-text4"> / {l.attrs.capsule.durationBasis.toLowerCase()}</span> : null}</p>
-                      <div className="mt-1.5 grid grid-cols-[1fr_24px] items-center gap-2">
-                        <Bar pct={l.score} tone={scoreTone(l.score)} className="h-1" />
-                        <span className={cx('text-right text-[11px] font-extrabold', TONE[scoreTone(l.score)].text)}>{l.score}</span>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {l.grade && <span className={cx('inline-block rounded-[5px] border-[1.5px] px-2 py-px text-[11px] font-bold', GRADE[l.grade])}>Grade {l.grade}</span>}
+                        {l.quality_owner && <span className={cx('inline-block rounded-[5px] border-[1.5px] px-2 py-px text-[11px] font-bold', QUALITY[l.quality_owner])}>{l.quality_owner}</span>}
                       </div>
+                      {l.service_type && <p className="mt-1 truncate text-[11px] text-pv-text3">{l.service_type}</p>}
+                      <p className="mt-1 text-xs font-bold text-pv-accent">{sar(l.value_amount)}{l.attrs?.capsule?.durationBasis && l.attrs.capsule.durationBasis !== 'FIXED' ? <span className="font-medium text-pv-text4"> / {l.attrs.capsule.durationBasis.toLowerCase()}</span> : null}</p>
+                      {!l.grade && l.score > 0 && (
+                        <div className="mt-1.5 grid grid-cols-[1fr_24px] items-center gap-2">
+                          <Bar pct={l.score} tone={scoreTone(l.score)} className="h-1" />
+                          <span className={cx('text-right text-[11px] font-extrabold', TONE[scoreTone(l.score)].text)}>{l.score}</span>
+                        </div>
+                      )}
                       <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] text-pv-text4">
                         <span className="truncate">{[close && `Close ${fmtDate(close)}`, l.lead_source].filter(Boolean).join(' · ') || (l.created_at && fmtDate(l.created_at))}</span>
                         {owner && <span title={owner} className="grid size-5 shrink-0 place-items-center rounded-full bg-[#f4f0ff] text-[9px] font-bold text-pv-purple">{initials(owner)}</span>}
@@ -139,8 +151,14 @@ export default function PipelineView({ entity, mod, meta }) {
                       {mod.can.edit && (
                         <select aria-label="Move to stage" value={l.stage_id ?? ''} onChange={(e) => move(l, e.target.value)}
                           className="mt-2 w-full rounded-md border border-pv-border bg-pv-bg3 px-2 py-1 text-[11px] text-pv-text3 outline-none focus:border-pv-accent sm:hidden">
-                          {all.map((x) => <option key={x.id} value={x.id}>Move to: {x.name}</option>)}
+                          {all.map((x) => <option key={x.id} value={x.id}>{x.is_won ? 'Contract signed' : x.is_lost ? 'Close (lost)' : `Move to: ${x.name}`}</option>)}
                         </select>
+                      )}
+                      {mod.can.edit && (won || lost) && (
+                        <div className="mt-2 hidden gap-1.5 sm:flex">
+                          {won && <button type="button" onClick={() => setClosing({ lead: l, kind: 'won' })} className="flex-1 rounded-md border border-[#bbf7d0] bg-[#f0fdf4] py-1 text-[10.5px] font-bold text-pv-green hover:bg-[#dcfce7]">Contract signed</button>}
+                          {lost && <button type="button" onClick={() => setClosing({ lead: l, kind: 'lost' })} className="flex-1 rounded-md border border-[#fecaca] bg-[#fef2f2] py-1 text-[10.5px] font-bold text-pv-red hover:bg-[#fee2e2]">Close</button>}
+                        </div>
                       )}
                     </div>
                   );
@@ -164,6 +182,10 @@ export default function PipelineView({ entity, mod, meta }) {
         </div>
       )}
       {rec.total > 100 && <p className="mt-2 text-xs text-pv-text3">Showing the first 100 open leads. Use the Leads list to search all.</p>}
+      {closing && (
+        <LeadOutcome entity={entity} base={`/e/${entity.code}/m/${mod.slug}/records`} lead={closing.lead} kind={closing.kind} meta={meta}
+          onClose={() => setClosing(null)} onDone={() => { setClosing(null); rec.reload(); }} />
+      )}
     </div>
   );
 }

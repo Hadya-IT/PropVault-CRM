@@ -39,7 +39,7 @@ const ViewAll = ({ to, children = 'View All' }) => (
   <Link to={to} className="shrink-0 rounded-lg bg-pv-accent px-3.5 py-1.5 text-xs font-bold text-white hover:bg-pv-accent2">{children}</Link>
 );
 
-export default function EntityOverview({ entity, mod }) {
+export default function EntityOverview({ entity, mod, embedded = false }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -83,8 +83,8 @@ export default function EntityOverview({ entity, mod }) {
   return (
     <div>
       <PageHeader
-        title={mod.label}
-        subtitle={entity.industry}
+        title={embedded ? 'Property & Units' : mod.label}
+        subtitle={embedded ? null : entity.industry}
         actions={<>
           {catList[0] && unitsSlugFor(catList[0][0]) && <Link to={`${base}/${unitsSlugFor(catList[0][0])}`} className="rounded-lg border-[1.5px] border-pv-border2 bg-white px-3.5 py-2 text-[13px] font-bold text-pv-text2 shadow-pv-sm hover:bg-pv-bg">View Units</Link>}
           {leadsSlug && <Link to={`${base}/${leadsSlug}`} className="rounded-lg bg-pv-accent px-3.5 py-2 text-[13px] font-bold text-white hover:bg-pv-accent2">View Leads</Link>}

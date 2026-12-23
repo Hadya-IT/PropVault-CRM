@@ -2,6 +2,11 @@
 // these only decide what the table shows and what the form asks for.
 // type: text | number | date | datetime | select | textarea | stage | user | bool
 const money = { type: 'number', format: 'money' };
+export const GRADES = [
+  { value: 'A', label: 'A · SQL (sales qualified)' },
+  { value: 'B', label: 'B · MQL (marketing qualified)' },
+  { value: 'C', label: 'C · Not qualified (early stage)' },
+];
 
 export const MODULE_DEFS = {
   units: {
@@ -34,30 +39,36 @@ export const MODULE_DEFS = {
   },
   leads: {
     noun: 'lead',
+    attrs: true, // entity-specific extra fields (FIELD_DEFINITIONS) are saved in attrs
     columns: [
-      { key: 'name', label: 'Contact', sub: 'email' },
-      { key: 'category', label: 'Type', badge: true, hideSm: true },
+      { key: 'name', label: 'Contact', sub: 'company' },
+      { key: 'grade', label: 'Grade', type: 'grade' },
       { key: 'stage_id', label: 'Stage', type: 'stage' },
-      { key: 'value_amount', label: 'Budget (SAR)', ...money },
-      { key: 'score', label: 'Score', type: 'number' },
+      { key: 'service_type', label: 'Service', hideSm: true },
+      { key: 'value_amount', label: 'Value (SAR)', ...money },
       { key: 'lead_source', label: 'Source', hideSm: true },
       { key: 'assignee_id', label: 'Assignee', type: 'user', hideSm: true },
+      { key: 'expected_close_date', label: 'Exp. close', type: 'date', hideSm: true },
       { key: 'created_at', label: 'Date', type: 'date', hideSm: true },
     ],
     form: [
-      { key: 'name', label: 'Name', required: true },
+      { key: 'name', label: 'Contact person', required: true },
+      { key: 'company', label: 'Customer / company name' },
       { key: 'email', label: 'Email' },
       { key: 'phone', label: 'Phone' },
-      { key: 'category', label: 'Type', type: 'select', options: ['Office', 'Retail', 'Apartment', 'Space', 'Membership', 'Other'] },
-      { key: 'stage_id', label: 'Stage', type: 'stage' },
-      { key: 'lead_source', label: 'Source', type: 'select', options: ['Website', 'Meta Ads', 'Google Ads', 'WhatsApp', 'Phone', 'Walk-in', 'Referral', 'Instagram', 'Property Finder', 'Bayut', 'Aqar', 'Other'] },
-      { key: 'value_amount', label: 'Value (SAR)', type: 'number' },
-      { key: 'score', label: 'Score (0–100)', type: 'number' },
-      { key: 'assignee_id', label: 'Assignee', type: 'user' },
-      { key: 'quality_owner', label: 'Quality owner', type: 'select', options: ['Marketing', 'Leasing', 'Shared'] },
+      { key: 'grade', label: 'Lead grade', type: 'select', options: GRADES },
+      { key: 'service_type', label: 'Service type', type: 'select', optionsFrom: 'service_type', labelByEntity: { HGR: 'Event type', MVP: 'Booking type' } },
+      { key: 'stage_id', label: 'Stage', type: 'stage', openOnly: true },
+      { key: 'lead_source', label: 'Source', type: 'select', optionsFrom: 'lead_source', options: ['Website', 'Meta Ads', 'Google Ads', 'WhatsApp', 'Phone', 'Walk-in', 'Referral', 'Word of Mouth', 'Existing Tenant', 'Other'] },
+      { key: 'value_amount', label: 'Budget / value (SAR)', type: 'number' },
+      { key: 'expected_close_date', label: 'Expected close date', type: 'date' },
+      { key: 'move_in_date', label: 'Preferred move-in date', type: 'date', hideFor: ['HGR', 'HMC'] },
+      { key: 'lease_term', label: 'Lease term', type: 'select', options: ['Daily', 'Monthly', '3 Months', '6 Months', '1 Year', '2 Years', '3+ Years'], hideFor: ['HGR', 'HMC', 'MVP'] },
+      { key: 'assignee_id', label: 'Assigned sales agent', type: 'user' },
+      { key: 'quality_owner', label: 'Lead owner', type: 'select', options: ['Marketing', 'Leasing', 'Shared'] },
       { key: 'notes', label: 'Notes', type: 'textarea', wide: true },
     ],
-    filters: [{ key: 'stage_id', label: 'Stage', type: 'stage' }],
+    filters: [{ key: 'stage_id', label: 'Stage', type: 'stage' }, { key: 'grade', label: 'Grade', options: GRADES }],
   },
   customers: {
     noun: 'customer',

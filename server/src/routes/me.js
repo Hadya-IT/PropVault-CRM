@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { ah } from '../lib/errors.js';
-import { listNavigation, getStages } from '../lib/repo.js';
+import { listNavigation, getStages, getOptions, getLostReasons } from '../lib/repo.js';
 import { canAccess, isAdmin, visibleEntityIds } from '../auth/authz.js';
 import { requireEntity } from '../middleware/auth.js';
 import { query } from '../db.js';
@@ -44,8 +44,10 @@ export function meRoutes() {
   /** Per-entity metadata the module screens need: stages, field definitions, assignable users. */
   r.get('/entities/:entityCode/meta', requireEntity, ah(async (req, res) => {
     const entityId = req.entity.id;
-    const [stages, fields, users] = await Promise.all([
+    const [stages, options, lostReasons, fields, users] = await Promise.all([
       getStages(entityId),
+      getOptions(entityId),
+      getLostReasons(),
       query(
         `SELECT em.slug, fd.field_key, fd.label, fd.field_type, fd.options, fd.required, fd.show_in_list, fd.sort_order
            FROM field_definitions fd JOIN entity_modules em ON em.id = fd.entity_module_id
@@ -67,7 +69,7 @@ export function meRoutes() {
         required: f.required === 1, showInList: f.show_in_list === 1,
       });
     }
-    res.json({ entity: req.entity, stages, fields: fieldsBySlug, users: users.rows });
+    res.json({ entity: req.entity, stages, options, lostReasons, fields: fieldsBySlug, users: users.rows });
   }));
 
   return r;

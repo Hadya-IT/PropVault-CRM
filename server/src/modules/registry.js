@@ -56,6 +56,18 @@ export const MODULES = {
       assignee_id: { type: 'int', write: true, list: true, filter: true, ref: 'users' },
       quality_owner: { type: 'string', write: true, list: true, filter: true, enum: ['Marketing', 'Leasing', 'Shared'] },
       unit_id: { type: 'int', write: true, list: true, ref: 'units' },
+      // Approved workflow fields (Dec 2026)
+      company: S(200, { search: true, sort: true }),
+      grade: { type: 'string', write: true, list: true, filter: true, sort: true, enum: ['A', 'B', 'C'] },
+      service_type: S(60, { filter: true, sort: true }),
+      move_in_date: { type: 'date', write: true, list: true, sort: true },
+      lease_term: S(40),
+      expected_close_date: { type: 'date', write: true, list: true, sort: true },
+      // Set only by the close-won / close-lost actions, never by a plain edit
+      lost_reason_id: { type: 'int', list: true, filter: true },
+      lost_note: { type: 'text', list: true },
+      stage_changed_at: { type: 'timestamp', list: true, sort: true },
+      closed_at: { type: 'timestamp', list: true, sort: true },
       last_activity_at: { type: 'timestamp', list: true, sort: true },
       notes: { type: 'text', max: 4000, write: true },
       attrs: { type: 'json', write: true, list: true },

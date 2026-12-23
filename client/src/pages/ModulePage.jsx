@@ -7,7 +7,8 @@ import RecordsView from '../modules/RecordsView';
 import PipelineView from '../modules/PipelineView';
 import EntityOverview from '../modules/EntityOverview';
 import ReportsView from '../modules/ReportsView';
-import { Empty, PageHeader, Spinner } from '../components/ui';
+import SalesDashboard from '../modules/SalesDashboard';
+import { Empty, PageHeader, SegTabs, Spinner } from '../components/ui';
 
 function useEntityMeta(code) {
   const [meta, setMeta] = useState(null);
@@ -20,6 +21,23 @@ function useEntityMeta(code) {
   return meta;
 }
 
+/** Overview = sales management dashboard (approved mockups) + the existing property/space overview. */
+function OverviewPage({ entity, mod }) {
+  const hasLeads = entity.modules.some((m) => m.module === 'leads');
+  const [tab, setTab] = useState(hasLeads ? 'sales' : 'property');
+  return (
+    <div>
+      <PageHeader title={mod.label} subtitle={entity.industry} />
+      {hasLeads && (
+        <div className="sm:max-w-md">
+          <SegTabs value={tab} onChange={setTab} items={[{ value: 'sales', label: 'Sales Dashboard' }, { value: 'property', label: 'Property & Units' }]} />
+        </div>
+      )}
+      {tab === 'sales' ? <SalesDashboard entity={entity} /> : <EntityOverview entity={entity} mod={mod} embedded />}
+    </div>
+  );
+}
+
 export default function ModulePage() {
   const { entityCode, slug } = useParams();
   const entities = useAuth((s) => s.entities);
@@ -30,7 +48,7 @@ export default function ModulePage() {
   if (!entity || !mod) return <Empty title="Not available">This module is not assigned to you.</Empty>;
   if (!meta) return <div className="grid place-items-center py-16"><Spinner /></div>;
 
-  if (mod.module === 'overview') return <EntityOverview key={entityCode} entity={entity} mod={mod} />;
+  if (mod.module === 'overview') return <OverviewPage key={entityCode} entity={entity} mod={mod} />;
   if (mod.module === 'pipeline') return <PipelineView entity={entity} mod={mod} meta={meta} />;
   if (mod.module === 'reports') return <ReportsView key={`${entityCode}/${slug}`} entity={entity} mod={mod} meta={meta} />;
   if (MODULE_DEFS[mod.module]) return <RecordsView key={`${entityCode}/${slug}`} entity={entity} mod={mod} def={MODULE_DEFS[mod.module]} meta={meta} />;
