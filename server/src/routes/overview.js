@@ -235,6 +235,9 @@ export function overviewRoutes() {
       const rows = pr.rows.map((x) => ({ label: x.st, count: n(x.cnt), value: n(x.val), paid: n(x.paid) }));
       payments = paymentSummary(rows);
     }
+    const cm = await query(`SELECT COUNT(*) cnt FROM lead_stage_history h JOIN entity_stages s ON s.id = h.to_stage_id AND s.is_won = 1
+                               JOIN leads l ON l.id = h.lead_id AND l.deleted_at IS NULL
+                              WHERE h.entity_id = :id AND h.changed_at >= TRUNC(SYSDATE,'MM')`, { id });
     const rv = await query(`SELECT rating, review_count, fetched_at FROM entity_reviews WHERE entity_id = :id AND source = 'GOOGLE'`, { id });
     const reviews = rv.rows[0] ? { rating: rv.rows[0].rating == null ? null : n(rv.rows[0].rating), count: n(rv.rows[0].review_count), fetchedAt: rv.rows[0].fetched_at } : null;
 
@@ -288,6 +291,7 @@ export function overviewRoutes() {
       attrDist,
       upcoming,
       payments,
+      wonThisMonth: n(cm.rows[0]?.cnt),
       reviews, // filled by scripts/sync-google-reviews.js
     });
   }));

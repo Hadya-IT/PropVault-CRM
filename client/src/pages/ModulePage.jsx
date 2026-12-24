@@ -30,7 +30,8 @@ function OverviewPage({ entity, mod }) {
   const [tab, setTab] = useState(hasLeads ? 'sales' : 'property');
   return (
     <div>
-      <PageHeader title={mod.label} subtitle={entity.industry} />
+      {/* The sales dashboard carries its own branded banner (mockup), so the page title shows only on the other tab */}
+      {tab !== 'sales' && <PageHeader title={mod.label} subtitle={entity.industry} />}
       {showTabs && (
         <div className="sm:max-w-md">
           <SegTabs value={tab} onChange={setTab} items={[{ value: 'sales', label: 'Sales Dashboard' }, { value: 'property', label: /^units$/i.test(unitsMod.label) ? 'Property & Units' : unitsMod.label }]} />
