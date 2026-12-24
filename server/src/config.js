@@ -23,6 +23,17 @@ const schema = z.object({
   DB_POOL_MAX: z.coerce.number().int().min(1).default(20),
   AUTH_DEV_LOGIN: bool,
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
+  // Lead webhooks (optional; a provider stays off until its secret is set)
+  META_APP_SECRET: z.string().optional(),
+  META_VERIFY_TOKEN: z.string().optional(),
+  META_SYSTEM_TOKEN: z.string().optional(),
+  META_SYSTEM_TOKENS: z.string().optional(),   // "tokenA,tokenB" — one system-user token per business portfolio
+  META_PAGE_MAP: z.string().default(''),      // "pageId:HGR,pageId:JS"
+  META_FORM_MAP: z.string().default(''),      // "formId:MVP" (overrides the page, e.g. a Movenpick form on the H-Gourmet page)
+  META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v23.0'),
+  GOOGLE_LEAD_KEY: z.string().optional(),
+  GOOGLE_FORM_MAP: z.string().default(''),    // "formId:GRV"
+  GOOGLE_CAMPAIGN_MAP: z.string().default(''),
 });
 
 export function loadConfig(env = process.env) {

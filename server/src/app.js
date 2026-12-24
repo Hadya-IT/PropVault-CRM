@@ -13,6 +13,7 @@ import { meRoutes } from './routes/me.js';
 import { recordRoutes } from './routes/records.js';
 import { adminRoutes } from './routes/admin.js';
 import { overviewRoutes } from './routes/overview.js';
+import { hooksRoutes } from './routes/hooks.js';
 
 export function buildApp({ cfg, logger, verifyIdToken, sessions }) {
   const app = express();
@@ -40,6 +41,8 @@ export function buildApp({ cfg, logger, verifyIdToken, sessions }) {
     crossOriginEmbedderPolicy: false,
   }));
   app.use(compression());
+  // Webhooks first: they need the raw body (signature check) and are called by Meta / Google, not the browser.
+  app.use('/api/hooks', hooksRoutes({ cfg, logger }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 

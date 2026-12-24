@@ -75,7 +75,7 @@ test('dashboard helpers', () => {
 
 test('no Oracle reserved words used as bind names (ORA-01745)', async () => {
   const { readFileSync } = await import('node:fs');
-  const files = ['src/routes/records.js', 'src/routes/admin.js', 'src/routes/overview.js', 'src/lib/leadRules.js', 'src/lib/repo.js'];
+  const files = ['src/routes/records.js', 'src/routes/admin.js', 'src/routes/overview.js', 'src/lib/leadRules.js', 'src/lib/repo.js', 'src/lib/leadIntake.js', 'src/routes/hooks.js', 'src/lib/adSync.js', 'src/routes/leadExtras.js'];
   const bad = /:(by|uid|date|level|size|mode|comment|user|order|group|access|file|session|select|table|view|number|rowid|rownum|sysdate)\b/i;
   for (const f of files) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');

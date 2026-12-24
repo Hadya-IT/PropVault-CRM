@@ -51,3 +51,34 @@ SSO does **not** need a client secret. The secret created on this app was shared
 - Lead detail with activities timeline
 - Contract Signed → auto Deal + unit status
 - CSV import
+
+
+## Approved workflows update (Dec 2026)
+Built from the workflow maps approved for JS, Gravita, SOLO (Rakan), HOMCO (Kassim), Movenpick (Monther) and H-Gourmet (Essam).
+
+**Database (run in this order, from `server/`):**
+1. `node scripts/run-sql.js ../db/09_sales_ddl.sql` (once)
+2. `node scripts/run-sql.js ../db/10_approved_workflows.sql` (safe to re-run)
+
+What changes:
+- Each entity gets one `sales` pipeline with the approved stages, stage values and a won/lost stage. Existing leads move to the nearest approved stage; the old Capsule stages are switched off, not deleted.
+- New lead fields: company, grade (A/B/C), service type, move-in date, lease term, expected close date.
+- Per-entity pick lists (lead sources, service types) in `entity_options`; extra fields (H-Gourmet event/menu/client, Movenpick block details, HOMCO location) in `field_definitions`, saved in `attrs`.
+- `lead_stage_history` records every stage change and feeds the dashboard.
+- Won / lost only through **Contract signed** (creates a Won deal, marks the unit Leased) and **Close** (reason required, optional follow-up task).
+- Sales agents cannot change customer/company details on an existing lead.
+- Overview → **Sales Dashboard**: KPIs with "vs last period", 3/6/9/12-month filter, leads by source, pipeline by stage, forecast, funnel, trend, service type, grades, entity pick-list distributions.
+- Ad spend: `PUT /api/admin/entities/:id/ad-spend` `{ channel, month: "YYYY-MM", amount }` until the Meta/Google sync exists.
+
+Do not re-run `scripts/import-capsule.js` after step 2: it still maps to the old Capsule stages.
+
+## Round 2 (24 Dec 2026): lead webhooks, attachments, payments, ad spend, reviews
+- Run once: `db/13_lead_intake.sql`, then `db/15_crm_round2.sql`.
+- Lead files: `POST/GET/DELETE /api/e/:entity/m/:slug/records/:id/files`, history at `.../:id/history`. 10 MB per file; nginx needs `client_max_body_size 11m` on the CRM site.
+- Webhooks: `/api/hooks/meta`, `/api/hooks/google` (off until their secrets are in `.env`). `META_SYSTEM_TOKENS` = one system-user token per Meta business portfolio, comma-separated.
+- Nightly syncs (pm2 cron, after their `.env` values are set):
+  - `pm2 start scripts/sync-meta-spend.js --name sync-meta-spend --cron "10 2 * * *" --no-autorestart`
+  - `pm2 start scripts/sync-google-spend.js --name sync-google-spend --cron "20 2 * * *" --no-autorestart`
+  - `pm2 start scripts/sync-google-reviews.js --name sync-google-reviews --cron "30 2 * * *" --no-autorestart`
+  - Each takes `--dry` to print without saving.
+- `.env` for the syncs: `META_AD_ACCOUNTS`, `CAMPAIGN_RULES`, `FX_TO_SAR`, `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMERS`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`, `GBP_LOCATIONS`.

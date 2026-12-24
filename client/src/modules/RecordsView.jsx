@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../lib/api';
 import { useUI } from '../store/ui';
+import LeadExtras from './LeadExtras';
 import { color } from '../lib/colors';
 import { Badge, Bar, Button, Card, Empty, Field, Input, Kpi, Modal, PageHeader, SegTabs, Select, Spinner, Textarea, Toggle, cx, toneOf } from '../components/ui';
 
@@ -204,7 +205,11 @@ export function RecordForm({ def, meta, fixed, initial, onSubmit, errors, extraF
         const val = form[fl.stateKey];
         const common = { id: `f-${fl.key}`, value: val, onChange: (e) => set(fl.stateKey, e.target.value), required: fl.required };
         let input;
-        if (fl.type === 'select') input = <Select {...common} placeholder="—" options={optionsFor(fl, meta, val)} />;
+        if (fl.type === 'select') {
+          const lbl = fl.optionLabels?.[entityCode];
+          const opts = optionsFor(fl, meta, val);
+          input = <Select {...common} placeholder="—" options={lbl ? opts.map((o) => (typeof o === 'object' ? o : { value: o, label: lbl[o] || o })) : opts} />;
+        }
         else if (fl.type === 'stage') {
           // Won / lost are reached with "Contract signed" / "Close" on the pipeline, never from this form.
           const stages = fl.openOnly ? meta.stages.filter((s) => (!s.is_won && !s.is_lost) || s.id === curStage?.id) : meta.stages;
@@ -477,6 +482,7 @@ export default function RecordsView({ entity, mod, def, meta }) {
         </>}
       >
         {editing !== null && <RecordForm key={editing.id || 'new'} def={def} meta={meta} fixed={fixed} initial={editing.id ? editing : null} onSubmit={save} errors={errors} extraFields={extraFields} entityCode={entity.code} />}
+        {editing?.id && isLeads && <LeadExtras key={`x-${editing.id}`} base={base} leadId={editing.id} canEdit={Boolean(mod.can.edit)} />}
       </Modal>
     </div>
   );

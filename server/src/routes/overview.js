@@ -177,7 +177,7 @@ export function overviewRoutes() {
       query(`SELECT TO_CHAR(TRUNC(l.expected_close_date,'MM'),'YYYY-MM') mon, COUNT(*) cnt, NVL(SUM(l.value_amount),0) val
                FROM leads l JOIN entity_stages s ON s.id = l.stage_id
               WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN}
-                AND l.expected_close_date >= TRUNC(SYSDATE,'MM') AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE,'MM'),3)
+                AND l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE,'MM'),3)
               GROUP BY TO_CHAR(TRUNC(l.expected_close_date,'MM'),'YYYY-MM')`, { id }),
       query(`SELECT TO_CHAR(TRUNC(CAST(l.created_at AS DATE),'MM'),'YYYY-MM') mon, COUNT(*) cnt FROM leads l
               WHERE l.entity_id = :id AND l.deleted_at IS NULL AND l.created_at >= ADD_MONTHS(TRUNC(SYSDATE,'MM'), 1 - :tm)
@@ -221,6 +221,22 @@ export function overviewRoutes() {
         upcoming = { label: f.label, count: n(r3.rows[0]?.cnt) };
       }
     }
+
+    // H-Gourmet style payment tracking: only when the entity has a payment_status field on its leads.
+    let payments = null;
+    if (selectFields.rows.some((f) => f.field_key === 'payment_status')) {
+      const pr = await query(`SELECT NVL(JSON_VALUE(l.attrs, '$.payment_status'),'Not set') st, COUNT(*) cnt,
+                                     NVL(SUM(l.value_amount),0) val,
+                                     NVL(SUM(JSON_VALUE(l.attrs, '$.amount_paid' RETURNING NUMBER NULL ON ERROR)),0) paid
+                                FROM leads l JOIN entity_stages s ON s.id = l.stage_id
+                               WHERE l.entity_id = :id AND l.deleted_at IS NULL AND s.is_lost = 0
+                                 AND JSON_VALUE(l.attrs, '$.payment_status') IS NOT NULL
+                               GROUP BY NVL(JSON_VALUE(l.attrs, '$.payment_status'),'Not set') ORDER BY 2 DESC`, { id });
+      const rows = pr.rows.map((x) => ({ label: x.st, count: n(x.cnt), value: n(x.val), paid: n(x.paid) }));
+      payments = paymentSummary(rows);
+    }
+    const rv = await query(`SELECT rating, review_count, fetched_at FROM entity_reviews WHERE entity_id = :id AND source = 'GOOGLE'`, { id });
+    const reviews = rv.rows[0] ? { rating: rv.rows[0].rating == null ? null : n(rv.rows[0].rating), count: n(rv.rows[0].review_count), fetchedAt: rv.rows[0].fetched_at } : null;
 
     const lk = leadK.rows[0] || {}, ok = outK.rows[0] || {};
     const stageRows = stages.rows.map((s) => ({
@@ -271,11 +287,19 @@ export function overviewRoutes() {
       adSpendByChannel: spendCh.rows.map((x) => ({ label: x.channel, amount: n(x.amt) })),
       attrDist,
       upcoming,
-      reviews: null, // Google Business Profile / Places API — not connected yet
+      payments,
+      reviews, // filled by scripts/sync-google-reviews.js
     });
   }));
 
   return r;
+}
+
+/** Received = amounts paid; pending = booked value not yet paid (never below 0). */
+export function paymentSummary(rows) {
+  const value = rows.reduce((a, r) => a + r.value, 0);
+  const received = rows.reduce((a, r) => a + (r.label === 'Paid' && !r.paid ? r.value : r.paid), 0);
+  return { leads: rows.reduce((a, r) => a + r.count, 0), received, pending: Math.max(0, value - received), byStatus: rows.map(({ label, count, value: v }) => ({ label, count, value: v })) };
 }
 
 /** 3 | 6 | 9 | 12 months; anything else falls back to 3. */

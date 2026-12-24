@@ -6,6 +6,7 @@ import { requireModule } from '../middleware/auth.js';
 import { MODULES, dataModuleFor } from '../modules/registry.js';
 import { parseBody, buildList, buildGet, buildInsert, buildUpdate, buildSoftDelete, buildFacet, buildStats, fromRow } from '../modules/sql.js';
 import { writeAudit } from '../lib/repo.js';
+import { attachLeadExtras } from './leadExtras.js';
 import { leadBeforeWrite, leadAfterWrite, closingStage, recordStageChange } from '../lib/leadRules.js';
 
 const REF_TABLES = { contacts: 'contacts', units: 'units', leads: 'leads', deals: 'deals' };
@@ -297,6 +298,8 @@ export function recordRoutes() {
     });
     res.json({ ok: true });
   }));
+
+  attachLeadExtras(r); // files + history on leads
 
   return r;
 }

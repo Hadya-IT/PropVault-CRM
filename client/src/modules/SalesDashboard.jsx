@@ -11,6 +11,12 @@ import { sar } from '../pages/GroupOverview';
 
 const SERIES = ['sky', 'indigo', 'emerald', 'amber', 'violet', 'rose', 'teal', 'orange', 'pink', 'lime', 'slate'];
 const PERIODS = [3, 6, 9, 12];
+// Mockup wording per entity; anything not listed keeps the leasing wording.
+const LABELS = {
+  HGR: { signed: 'Events Completed', svc: 'Event Type Distribution' },
+  MVP: { signed: 'Definitive Bookings', svc: 'Booking Type Distribution' },
+  HMC: { signed: 'Contracts Won' },
+};
 const fmtN = (v) => Number(v || 0).toLocaleString('en-US');
 const monLabel = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
 
@@ -121,6 +127,38 @@ function Trend({ data }) {
   );
 }
 
+/** Expected closing per month: lead count as bars, pipeline value as a line (approved mockup). */
+function ExpectedChart({ data }) {
+  const W = 320, H = 150, pad = 20;
+  const maxC = Math.max(1, ...data.map((d) => d.count));
+  const maxV = Math.max(1, ...data.map((d) => d.value));
+  const step = (W - pad * 2) / Math.max(1, data.length);
+  const yc = (v) => H - pad - (v / maxC) * (H - pad * 2.4);
+  const yv = (v) => H - pad - (v / maxV) * (H - pad * 2.4);
+  const cx0 = (i) => pad + step * i + step / 2;
+  const pts = data.map((d, i) => `${cx0(i)},${yv(d.value)}`).join(' ');
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-44 w-full" role="img" aria-label="Expected closing: leads and value per month">
+        <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} className="stroke-pv-border" strokeWidth="1" />
+        {data.map((d, i) => (
+          <g key={d.month}>
+            <rect x={pad + step * i + step * 0.25} y={yc(d.count)} width={step * 0.5} height={Math.max(0, H - pad - yc(d.count))} rx="2" className="fill-amber-300" />
+            <text x={cx0(i)} y={H - 5} textAnchor="middle" className="fill-pv-text3 text-[9px]">{monLabel(d.month)}</text>
+            <text x={cx0(i)} y={Math.min(yc(d.count), yv(d.value)) - 6} textAnchor="middle" className="fill-pv-text2 text-[8px] font-bold">{d.count} · {sar(d.value)}</text>
+          </g>
+        ))}
+        <polyline points={pts} fill="none" strokeWidth="2" className="stroke-pv-navy" />
+        {data.map((d, i) => <circle key={d.month} cx={cx0(i)} cy={yv(d.value)} r="2.5" className="fill-pv-navy" />)}
+      </svg>
+      <div className="mt-1 flex gap-4 text-[11px] text-pv-text3">
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-300" />Leads</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-pv-navy" />Value (SAR)</span>
+      </div>
+    </div>
+  );
+}
+
 export default function SalesDashboard({ entity }) {
   const [months, setMonths] = useState(3);
   const [d, setD] = useState(null);
@@ -143,6 +181,7 @@ export default function SalesDashboard({ entity }) {
   if (!d) return <div>{periodTabs}<div className="grid place-items-center py-20"><Spinner /></div></div>;
 
   const k = d.kpis;
+  const L = LABELS[entity.code] || {};
   const openStages = d.stages.filter((s) => !s.isWon && !s.isLost);
   const sourceTotal = d.sources.reduce((a, s) => a + s.count, 0);
   const svcTotal = d.serviceTypes.reduce((a, s) => a + s.count, 0);
@@ -158,7 +197,7 @@ export default function SalesDashboard({ entity }) {
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <DeltaKpi label="Total Leads" value={fmtN(k.leads.cur)} cur={k.leads.cur} prev={k.leads.prev} />
         <DeltaKpi label="In Pipeline" value={fmtN(k.pipeline.cur)} cur={k.pipeline.cur} prev={k.pipeline.prev} sub={sar(k.pipeline.value)} />
-        <DeltaKpi label="Contracts Signed" value={fmtN(k.signed.cur)} cur={k.signed.cur} prev={k.signed.prev} sub={sar(k.signed.value)} />
+        <DeltaKpi label={L.signed || 'Contracts Signed'} value={fmtN(k.signed.cur)} cur={k.signed.cur} prev={k.signed.prev} sub={sar(k.signed.value)} />
         <DeltaKpi label="Opportunities Closed" value={fmtN(k.closed.cur)} cur={k.closed.cur} prev={k.closed.prev} goodWhenUp={false} />
         <DeltaKpi label="Conversion Rate" value={`${k.conversion.cur}%`} cur={k.conversion.cur} prev={k.conversion.prev} />
         {k.adSpend
@@ -174,7 +213,7 @@ export default function SalesDashboard({ entity }) {
           <HBars rows={openStages} labelOf={(s) => s.name} valueOf={(s) => s.value} fmt={(v) => sar(v)} />
         </Panel>
         <Panel title="Expected Closing (Next 3 Months)" sub="Open leads by expected close date">
-          <HBars rows={d.next3} labelOf={(r) => monLabel(r.month)} valueOf={(r) => r.value} fmt={(v, r) => `${r.count} · ${sar(v)}`} tone="amber" />
+          <ExpectedChart data={d.next3} />
           {d.forecastOverdue > 0 && <p className="mt-3 text-[11px] text-pv-orange">{d.forecastOverdue} open leads are past their expected close date (not in the forecast).</p>}
           {d.forecastNoDate > 0 && <p className="mt-1 text-[11px] text-pv-orange">{d.forecastNoDate} open leads have no expected close date.</p>}
         </Panel>
@@ -222,7 +261,7 @@ export default function SalesDashboard({ entity }) {
             ))}
           </div>
         </Panel>
-        <Panel title="Service Type Distribution" sub="Open leads">
+        <Panel title={L.svc || 'Service Type Distribution'} sub="Open leads">
           {svcTotal ? <Donut items={d.serviceTypes} total={svcTotal} centre="Open Leads" /> : <p className="text-xs text-pv-text4">No open leads.</p>}
         </Panel>
       </div>
@@ -245,7 +284,28 @@ export default function SalesDashboard({ entity }) {
         </div>
       )}
 
-      <p className="text-[11px] text-pv-text4">Google Reviews appear here once the Google Business Profile is connected.</p>
+      {(d.payments || d.reviews) && (
+        <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {d.payments && (
+            <Panel title="Payment Status" sub={`${fmtN(d.payments.leads)} bookings with a payment status`}>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg bg-[#f0fdf4] px-3 py-3"><p className="text-[11px] font-bold text-pv-green">Received</p><p className="text-xl font-extrabold text-pv-navy">{sar(d.payments.received)}</p></div>
+                <div className="rounded-lg bg-[#fffbeb] px-3 py-3"><p className="text-[11px] font-bold text-pv-gold">Pending</p><p className="text-xl font-extrabold text-pv-navy">{sar(d.payments.pending)}</p></div>
+              </div>
+              <div className="mt-3">
+                <HBars rows={d.payments.byStatus} labelOf={(r) => r.label} valueOf={(r) => r.count} fmt={(v, r) => `${fmtN(v)} · ${sar(r.value)}`} tone="emerald" />
+              </div>
+            </Panel>
+          )}
+          {d.reviews && (
+            <Panel title="Google Reviews" sub={d.reviews.fetchedAt ? `Updated ${new Date(d.reviews.fetchedAt).toLocaleDateString('en-GB')}` : undefined}>
+              <p className="text-4xl font-extrabold text-pv-navy">{d.reviews.rating?.toFixed(1) ?? '—'}<span className="ml-1 text-base text-pv-gold">★</span></p>
+              <p className="mt-1 text-xs text-pv-text3">{fmtN(d.reviews.count)} reviews on Google</p>
+            </Panel>
+          )}
+        </div>
+      )}
+      {!d.reviews && <p className="text-[11px] text-pv-text4">Google Reviews appear here once the Google Business Profile is connected.</p>}
     </div>
   );
 }
