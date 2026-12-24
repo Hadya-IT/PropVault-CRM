@@ -5,7 +5,7 @@
 import 'dotenv/config';
 import { loadConfig } from '../src/config.js';
 import { initPool, closePool, tx } from '../src/db.js';
-import { parseAccounts, parseRules, entityFor, syncRange, parseFx, sumByEntityMonth, upsertSpend, googleAccessToken } from '../src/lib/adSync.js';
+import { parseAccounts, parseRules, entityFor, syncRange, parseFx, sumByEntityMonth, upsertSpend, clearSpend, googleAccessToken } from '../src/lib/adSync.js';
 
 const env = process.env;
 const months = Number(process.argv[process.argv.indexOf('--months') + 1]) || 13;
@@ -19,6 +19,7 @@ if (!customers.size || !env.GOOGLE_ADS_DEVELOPER_TOKEN) { console.error('Set GOO
 const token = await googleAccessToken(env);
 const { since, until } = syncRange(months);
 const rows = [];
+const okCodes = new Set(); // entities whose accounts answered
 let failed = 0;
 for (const [cidRaw, codes] of customers) {
   const cid = cidRaw.replace(/-/g, '');
@@ -40,14 +41,18 @@ for (const [cidRaw, codes] of customers) {
         n++;
       }
     }
+    codes.forEach((c) => okCodes.add(c));
     console.log(`OK  ${cid} → ${n} campaign-months`);
   } catch (e) { failed++; console.log(`ERR ${cid}: ${e.message}`); }
 }
 const totals = sumByEntityMonth(rows);
 console.table(totals);
-if (!dry && totals.length) {
+if (!dry && okCodes.size) {
   await initPool(loadConfig());
-  await tx(async (exec) => { for (const r of totals) await upsertSpend(exec, r, 'Google Ads', 'GOOGLE_API'); });
+  await tx(async (exec) => {
+    await clearSpend(exec, [...okCodes], since, 'Google Ads', 'GOOGLE_API');
+    for (const r of totals) await upsertSpend(exec, r, 'Google Ads', 'GOOGLE_API');
+  });
   await closePool();
   console.log(`Saved ${totals.length} rows to ad_spend`);
 }

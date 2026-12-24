@@ -4,7 +4,7 @@
 import 'dotenv/config';
 import { loadConfig } from '../src/config.js';
 import { initPool, closePool, tx } from '../src/db.js';
-import { parseAccounts, parseRules, entityFor, syncRange, parseFx, sumByEntityMonth, upsertSpend } from '../src/lib/adSync.js';
+import { parseAccounts, parseRules, entityFor, syncRange, parseFx, sumByEntityMonth, upsertSpend, clearSpend } from '../src/lib/adSync.js';
 import { metaTokens } from '../src/routes/hooks.js';
 
 const env = process.env;
@@ -31,6 +31,7 @@ async function withAnyToken(fn) {
 
 const { since, until } = syncRange(months);
 const rows = [];
+const okCodes = new Set(); // entities whose accounts answered
 let failed = 0;
 for (const [id, codes] of accounts) {
   try {
@@ -50,6 +51,7 @@ for (const [id, codes] of accounts) {
         }
         url = page.paging?.next || null;
       }
+      codes.forEach((c) => okCodes.add(c));
       console.log(`OK  act_${id} ${acct.name} (${acct.currency}) → ${n} campaign-months`);
     });
   } catch (e) { failed++; console.log(`ERR act_${id}: ${e.message}`); }
@@ -57,9 +59,12 @@ for (const [id, codes] of accounts) {
 
 const totals = sumByEntityMonth(rows);
 console.table(totals);
-if (!dry && totals.length) {
+if (!dry && okCodes.size) {
   await initPool(loadConfig());
-  await tx(async (exec) => { for (const r of totals) await upsertSpend(exec, r, 'Meta Ads', 'META_API'); });
+  await tx(async (exec) => {
+    await clearSpend(exec, [...okCodes], since, 'Meta Ads', 'META_API');
+    for (const r of totals) await upsertSpend(exec, r, 'Meta Ads', 'META_API');
+  });
   await closePool();
   console.log(`Saved ${totals.length} rows to ad_spend`);
 }

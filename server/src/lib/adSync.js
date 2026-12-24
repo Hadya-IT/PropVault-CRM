@@ -77,6 +77,21 @@ export async function upsertSpend(exec, { entity, month, amount }, channel, sour
   );
 }
 
+/**
+ * Before writing a fresh sync, remove this source's rows for the entities it just read, from `since` on.
+ * Without this, a campaign moved to another entity (CAMPAIGN_RULES) would leave its old row and be counted twice.
+ * Only entities of accounts that answered are cleared, so a failed account keeps its last good figures.
+ */
+export async function clearSpend(exec, entityCodes, sinceDate, channel, source) {
+  for (const code of entityCodes) {
+    await exec(
+      `DELETE FROM ad_spend WHERE source = :src AND channel = :ch AND spend_month >= TRUNC(TO_DATE(:since, 'YYYY-MM-DD'), 'MM')
+          AND entity_id = (SELECT id FROM entities WHERE code = :code)`,
+      { src: source, ch: channel, since: sinceDate, code },
+    );
+  }
+}
+
 /** Google OAuth: refresh token → short-lived access token (Google Ads and Business Profile share it). */
 export async function googleAccessToken(env, fetchFn = fetch) {
   const res = await fetchFn('https://oauth2.googleapis.com/token', {
