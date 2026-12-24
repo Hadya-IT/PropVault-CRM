@@ -72,3 +72,27 @@ test('dashboard helpers', () => {
   assert.deepEqual(lastMonths(3, null, now), ['2026-10', '2026-11', '2026-12']);
   assert.deepEqual(lastMonths(3, 0, now), ['2026-12', '2027-01', '2027-02']);
 });
+
+test('no Oracle reserved words used as bind names (ORA-01745)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const files = ['src/routes/records.js', 'src/routes/admin.js', 'src/routes/overview.js', 'src/lib/leadRules.js', 'src/lib/repo.js'];
+  const bad = /:(by|uid|date|level|size|mode|comment|user|order|group|access|file|session|select|table|view|number|rowid|rownum|sysdate)\b/i;
+  for (const f of files) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    const sqlish = src.match(/`[^`]*`|'[^'\n]*'/g) || [];
+    for (const s of sqlish) assert.ok(!bad.test(s), `${f}: reserved bind name in ${s.slice(0, 80)}`);
+  }
+});
+
+test('new lead gets a category from its service type', async () => {
+  const { exec } = fakeExec(STAGES);
+  const d1 = { name: 'A', service_type: 'Retail Showroom' };
+  await leadBeforeWrite(exec, { ctx: manager, entityId: 1, data: d1 });
+  assert.equal(d1.category, 'Retail');
+  const d2 = { name: 'B', service_type: 'Furnished Apartment' };
+  await leadBeforeWrite(exec, { ctx: manager, entityId: 1, data: d2 });
+  assert.equal(d2.category, 'Apartment');
+  const d3 = { name: 'C', service_type: 'Hot Desk' };
+  await leadBeforeWrite(exec, { ctx: manager, entityId: 1, data: d3 });
+  assert.equal('category' in d3, false);
+});

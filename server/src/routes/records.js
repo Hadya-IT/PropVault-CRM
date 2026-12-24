@@ -210,20 +210,20 @@ export function recordRoutes() {
       }
       await exec(
         `UPDATE leads SET stage_id = :s, value_amount = :amt, unit_id = NVL(:u, unit_id), closed_at = SYSTIMESTAMP,
-                stage_changed_at = SYSTIMESTAMP, updated_by = :by, updated_at = SYSTIMESTAMP, row_version = row_version + 1
+                stage_changed_at = SYSTIMESTAMP, updated_by = :usr, updated_at = SYSTIMESTAMP, row_version = row_version + 1
           WHERE id = :id AND entity_id = :e`,
-        { s: wonId, amt: b.amount, u: b.unit_id ?? null, by: req.ctx.userId, id, e: entityId },
+        { s: wonId, amt: b.amount, u: b.unit_id ?? null, usr: req.ctx.userId, id, e: entityId },
       );
       await recordStageChange(exec, { entityId, leadId: id, fromStageId: lead.stage_id, toStageId: wonId, userId: req.ctx.userId });
       const ins = await exec(
         `INSERT INTO deals (entity_id, lead_id, contact_id, unit_id, name, deal_type, status, amount, start_date, end_date, close_date, owner_id, notes, created_by)
-         VALUES (:e, :l, :c, :u, :n, :t, 'Won', :amt, TO_DATE(:sd,'YYYY-MM-DD'), TO_DATE(:ed,'YYYY-MM-DD'), TRUNC(SYSDATE), :o, :notes, :by)
+         VALUES (:e, :l, :c, :u, :n, :t, 'Won', :amt, TO_DATE(:sd,'YYYY-MM-DD'), TO_DATE(:ed,'YYYY-MM-DD'), TRUNC(SYSDATE), :o, :notes, :usr)
          RETURNING id INTO :out_id`,
         {
           e: entityId, l: id, c: lead.contact_id ?? null, u: b.unit_id ?? lead.unit_id ?? null,
           n: (lead.company || lead.name).slice(0, 200), t: b.deal_type, amt: b.amount,
           sd: b.start_date ?? null, ed: b.end_date ?? null, o: lead.assignee_id ?? req.ctx.userId,
-          notes: b.notes ?? null, by: req.ctx.userId, out_id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+          notes: b.notes ?? null, usr: req.ctx.userId, out_id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
         },
       );
       const newDealId = ins.outBinds.out_id[0];
@@ -263,9 +263,9 @@ export function recordRoutes() {
       if (!lostId) throw badRequest('This pipeline has no "lost" stage. Ask an admin to add one.');
       await exec(
         `UPDATE leads SET stage_id = :s, lost_reason_id = :r, lost_note = :n, closed_at = SYSTIMESTAMP,
-                stage_changed_at = SYSTIMESTAMP, updated_by = :by, updated_at = SYSTIMESTAMP, row_version = row_version + 1
+                stage_changed_at = SYSTIMESTAMP, updated_by = :usr, updated_at = SYSTIMESTAMP, row_version = row_version + 1
           WHERE id = :id AND entity_id = :e`,
-        { s: lostId, r: b.lost_reason_id, n: b.note ?? null, by: req.ctx.userId, id, e: entityId },
+        { s: lostId, r: b.lost_reason_id, n: b.note ?? null, usr: req.ctx.userId, id, e: entityId },
       );
       await recordStageChange(exec, { entityId, leadId: id, fromStageId: lead.stage_id, toStageId: lostId, userId: req.ctx.userId });
       if (b.follow_up_at) {

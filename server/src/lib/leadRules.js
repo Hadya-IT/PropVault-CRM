@@ -53,6 +53,12 @@ export function assertAgentCanEdit(ctx, entityId, data, existing) {
 /** Runs before a lead is inserted or updated through the generic record API. */
 export async function leadBeforeWrite(exec, { ctx, entityId, data, existing }) {
   assertAgentCanEdit(ctx, entityId, data, existing);
+  if (!existing && !data.category && data.service_type) {
+    // Keeps the older Office / Retail / Apartment menus and counts working for new leads
+    const t = String(data.service_type);
+    data.category = /retail|showroom/i.test(t) ? 'Retail' : /office/i.test(t) ? 'Office' : /apartment/i.test(t) ? 'Apartment' : undefined;
+    if (!data.category) delete data.category;
+  }
   if (!existing && (data.stage_id === undefined || data.stage_id === null)) {
     const first = await firstOpenStage(exec, entityId);
     if (first) data.stage_id = first;
