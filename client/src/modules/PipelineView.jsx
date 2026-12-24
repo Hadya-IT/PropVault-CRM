@@ -113,7 +113,7 @@ export default function PipelineView({ entity, mod, meta }) {
                 <div className="mb-2.5 rounded-[10px] border-[1.5px] border-pv-border bg-white px-3.5 py-2.5 shadow-pv-sm">
                   <div className="flex items-center justify-between gap-2">
                     <p className={cx('truncate text-[13px] font-bold', TONE[t].text)}>{s.name}</p>
-                    {s.stage_value != null ? <span className="text-[10.5px] font-semibold text-pv-gold">{sar(s.stage_value)}</span>
+                    {s.stage_value != null ? <span className="text-[10.5px] font-semibold text-pv-gold">SAR {Number(s.stage_value).toLocaleString('en-US')}</span>
                       : s.probability != null && <span className="text-[10.5px] font-semibold text-pv-text4">{s.probability}%</span>}
                   </div>
                   <p className="mt-0.5 text-[11px] font-medium text-pv-text4">{items.length} · {sar(items.reduce((a, l) => a + (l.value_amount || 0), 0))}</p>

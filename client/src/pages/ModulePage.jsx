@@ -24,13 +24,16 @@ function useEntityMeta(code) {
 /** Overview = sales management dashboard (approved mockups) + the existing property/space overview. */
 function OverviewPage({ entity, mod }) {
   const hasLeads = entity.modules.some((m) => m.module === 'leads');
+  // Property tab only where the entity has units (not catering); hotels show their own label, e.g. "Rooms & Venues"
+  const unitsMod = entity.modules.find((m) => m.module === 'units');
+  const showTabs = hasLeads && !!unitsMod;
   const [tab, setTab] = useState(hasLeads ? 'sales' : 'property');
   return (
     <div>
       <PageHeader title={mod.label} subtitle={entity.industry} />
-      {hasLeads && (
+      {showTabs && (
         <div className="sm:max-w-md">
-          <SegTabs value={tab} onChange={setTab} items={[{ value: 'sales', label: 'Sales Dashboard' }, { value: 'property', label: 'Property & Units' }]} />
+          <SegTabs value={tab} onChange={setTab} items={[{ value: 'sales', label: 'Sales Dashboard' }, { value: 'property', label: /^units$/i.test(unitsMod.label) ? 'Property & Units' : unitsMod.label }]} />
         </div>
       )}
       {tab === 'sales' ? <SalesDashboard entity={entity} /> : <EntityOverview entity={entity} mod={mod} embedded />}

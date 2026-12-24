@@ -175,7 +175,8 @@ export default function SalesDashboard({ entity }) {
         </Panel>
         <Panel title="Expected Closing (Next 3 Months)" sub="Open leads by expected close date">
           <HBars rows={d.next3} labelOf={(r) => monLabel(r.month)} valueOf={(r) => r.value} fmt={(v, r) => `${r.count} · ${sar(v)}`} tone="amber" />
-          {d.forecastNoDate > 0 && <p className="mt-3 text-[11px] text-pv-orange">{d.forecastNoDate} open leads have no expected close date.</p>}
+          {d.forecastOverdue > 0 && <p className="mt-3 text-[11px] text-pv-orange">{d.forecastOverdue} open leads are past their expected close date (not in the forecast).</p>}
+          {d.forecastNoDate > 0 && <p className="mt-1 text-[11px] text-pv-orange">{d.forecastNoDate} open leads have no expected close date.</p>}
         </Panel>
       </div>
 

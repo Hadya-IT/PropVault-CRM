@@ -162,15 +162,16 @@ export function overviewRoutes() {
                 WHERE h.entity_id = :id AND l.deleted_at IS NULL AND l.created_at >= d.f AND s.is_lost = 0
                 GROUP BY h.lead_id) GROUP BY reached`, b),
       query(`SELECT
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),3) THEN 1 ELSE 0 END) c3,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),3) THEN l.value_amount ELSE 0 END) v3,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),6) THEN 1 ELSE 0 END) c6,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),6) THEN l.value_amount ELSE 0 END) v6,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),9) THEN 1 ELSE 0 END) c9,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),9) THEN l.value_amount ELSE 0 END) v9,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),12) THEN 1 ELSE 0 END) c12,
-               SUM(CASE WHEN l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),12) THEN l.value_amount ELSE 0 END) v12,
-               SUM(CASE WHEN l.expected_close_date IS NULL THEN 1 ELSE 0 END) no_date
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),3) THEN 1 ELSE 0 END) c3,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),3) THEN l.value_amount ELSE 0 END) v3,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),6) THEN 1 ELSE 0 END) c6,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),6) THEN l.value_amount ELSE 0 END) v6,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),9) THEN 1 ELSE 0 END) c9,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),9) THEN l.value_amount ELSE 0 END) v9,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),12) THEN 1 ELSE 0 END) c12,
+               SUM(CASE WHEN l.expected_close_date >= TRUNC(SYSDATE) AND l.expected_close_date < ADD_MONTHS(TRUNC(SYSDATE),12) THEN l.value_amount ELSE 0 END) v12,
+               SUM(CASE WHEN l.expected_close_date IS NULL THEN 1 ELSE 0 END) no_date,
+               SUM(CASE WHEN l.expected_close_date < TRUNC(SYSDATE) THEN 1 ELSE 0 END) overdue
                FROM leads l JOIN entity_stages s ON s.id = l.stage_id
               WHERE l.entity_id = :id AND l.deleted_at IS NULL AND ${OPEN}`, { id }),
       query(`SELECT TO_CHAR(TRUNC(l.expected_close_date,'MM'),'YYYY-MM') mon, COUNT(*) cnt, NVL(SUM(l.value_amount),0) val
@@ -262,6 +263,7 @@ export function overviewRoutes() {
       signingPending: countWhere(/signing|agreement|contract|payment/i),
       forecast: [3, 6, 9, 12].map((m) => ({ months: m, count: n(fc[`c${m}`]), value: n(fc[`v${m}`]) })),
       forecastNoDate: n(fc.no_date),
+      forecastOverdue: n(fc.overdue),
       next3: lastMonths(3, 0).map((mon) => ({ month: mon, count: n(nx[mon]?.cnt), value: n(nx[mon]?.val) })),
       trend: monthKeys.map((mon) => ({ month: mon, leads: n(tl[mon]?.cnt), signed: n(tw[mon]?.cnt), signedValue: n(tw[mon]?.val) })),
       serviceTypes: svc.rows.map((x) => ({ label: x.v, count: n(x.cnt), value: n(x.val) })),
